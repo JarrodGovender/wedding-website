@@ -169,6 +169,31 @@
             .tcard .thead { flex-wrap: wrap; gap: 4px; }
             .tcard .adj { margin-left: 4px; }
         }
+        /* Countdown checklist */
+        .chk-progress { height: 6px; margin-top: 18px; background: var(--stone); }
+        .chk-progress i { display: block; height: 100%; width: 0; background: var(--ink); transition: width 0.4s; }
+        .chk-label { font-size: 0.78rem; color: var(--muted); }
+        .chk-month h3 small { font-family: var(--sans); font-size: 0.7rem; letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); margin-left: 8px; }
+        ul.chk { list-style: none; margin-top: 12px; border-top: 1px solid var(--ink); }
+        ul.chk li { display: grid; grid-template-columns: 30px 1fr; gap: 12px; padding: 14px 0; border-bottom: 1px solid var(--line); }
+        .chk-box { width: 24px; height: 24px; border: 1.5px solid var(--ink); background: var(--paper); font-size: 0.95rem; line-height: 1; color: var(--paper); }
+        ul.chk li.done .chk-box { background: var(--ink); }
+        .chk-body b { display: block; font-weight: 600; font-size: 0.95rem; }
+        .chk-body small { display: block; margin-top: 3px; color: var(--muted); font-size: 0.82rem; line-height: 1.45; }
+        .chk-meta { display: block; margin-top: 6px; font-size: 0.72rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+        .chk-meta em { font-style: normal; font-weight: 700; }
+        ul.chk li.late .chk-meta em { color: #c62828; }
+        ul.chk li.soon .chk-meta em { color: #9a6a00; }
+        ul.chk li.late .chk-box { border-color: #c62828; }
+        ul.chk li.done b { text-decoration: line-through; color: var(--muted); }
+        ul.chk li.big b { font-family: var(--serif); font-weight: 400; font-size: 1.2rem; }
+        .chk-comment { display: block; width: 100%; margin-top: 8px; padding: 7px 9px; border: 1px solid var(--line); font: inherit; font-size: 0.85rem; resize: none; overflow: hidden; background: var(--paper); color: var(--ink); }
+        .chk-comment:focus { outline: none; border-color: var(--ink); }
+        .chk-add { margin-top: 10px; }
+        .chk-add summary { font-size: 0.72rem; font-weight: 600; letter-spacing: 0.16em; text-transform: uppercase; cursor: pointer; color: var(--muted); }
+        .chk-add form { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+        .chk-add input, .chk-add select { padding: 9px 10px; border: 1px solid var(--ink); font: inherit; font-size: 0.88rem; background: var(--paper); }
+        .chk-add input[name="task"] { flex: 1; min-width: 200px; }
         /* Send desk */
         ul.desk { list-style: none; margin-top: 18px; border-top: 1px solid var(--ink); }
         ul.desk li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px 16px; padding: 14px 0; border-bottom: 1px solid var(--line); }
@@ -375,6 +400,14 @@
                 '<ul class="desk" id="deskList"></ul><p class="empty" id="deskEmpty" hidden></p></div></section>');
         }
 
+        if (data.checklist) {
+            jump.push(['checklist', 'Checklist']);
+            sections.push('<section class="panel" id="checklist"><div class="wrap"><span class="eyebrow" id="chkEyebrow">Countdown</span><h2>The <em>checklist</em></h2>' +
+                '<p class="lede">Everything still to do before the day, month by month. Tick a task when it\'s done and leave a comment for each other: it saves straight away, and you both see the same list.</p>' +
+                '<div class="chk-progress"><i id="chkBar"></i></div>' +
+                '<div class="tools" id="chkWho"></div><div class="tools" id="chkFilter"></div>' +
+                '<div id="chkList"></div></div></section>');
+        }
         if (data.day) {
             jump.push(['day', 'The day']);
             sections.push('<section class="panel" id="day"><div class="wrap"><span class="eyebrow">Running order</span><h2>The <em>day</em></h2>' +
@@ -446,6 +479,7 @@
         document.getElementById('refresh').addEventListener('click', function () { load(); });
         if (data.guests) wireGuests();
         if (data.desk) wireDesk();
+        if (data.checklist) renderChecklist();
         if (data.tables) wireTables();
     }
 
@@ -455,6 +489,97 @@
         if (guestFilter !== 'all' && guestFilter !== 'diet' && x.attending !== guestFilter) return false;
         var q = guestSearch.trim().toLowerCase();
         return !q || (x.guest + ' ' + x.invite + ' ' + x.dietary).toLowerCase().indexOf(q) !== -1;
+    }
+    // ---------- The countdown checklist (couple only) ----------
+    // Lives on the RSVP sheet's Checklist tab. Ticks and comments save straight away; either of you can add a task.
+    var chkFilter = 'open', chkSaving = 0;
+    function chkMe() { try { return localStorage.getItem('jtplan:me') || ''; } catch (e) { return ''; } }
+    function setChkMe(v) { try { localStorage.setItem('jtplan:me', v); } catch (e) {} }
+    var chkDate = function (iso) { if (!iso) return 'Ongoing'; var d = new Date(iso + 'T12:00:00'); return d.toLocaleDateString('en-ZA', { day: 'numeric', month: 'short' }); };
+    var chkDays = function (iso) { if (!iso) return null; var now = new Date(); now.setHours(0, 0, 0, 0); return Math.round((new Date(iso + 'T00:00:00') - now) / 86400000); };
+    function renderChecklist() {
+        var c = data.checklist, items = c.items;
+        var done = items.filter(function (i) { return i.done; }).length;
+        var toGo = chkDays('2027-04-25');
+        document.getElementById('chkEyebrow').textContent = 'Countdown · ' + done + ' of ' + items.length + ' done' + (toGo > 0 ? ' · ' + toGo + ' days to go' : '');
+        document.getElementById('chkBar').style.width = (items.length ? Math.round(done / items.length * 100) : 0) + '%';
+        var me = chkMe();
+        document.getElementById('chkWho').innerHTML = '<span class="chk-label">I\'m</span>' + ['Jarrod', 'Telicia'].map(function (w) {
+            return '<button class="chip' + (me === w ? ' on' : '') + '" data-chk-me="' + w + '">' + w + '</button>';
+        }).join('') + '<span class="chk-label">(so a tick shows who did it)</span>';
+        var filters = [['open', 'Still to do'], ['mine', me ? me + '’s' : 'Mine'], ['all', 'Everything'], ['done', 'Done']];
+        document.getElementById('chkFilter').innerHTML = filters.map(function (f) {
+            return '<button class="chip' + (chkFilter === f[0] ? ' on' : '') + '" data-chk-filter="' + f[0] + '">' + f[1] + '</button>';
+        }).join('');
+        var show = function (i) {
+            if (chkFilter === 'open') return !i.done;
+            if (chkFilter === 'done') return i.done;
+            if (chkFilter === 'mine') return !i.done && (i.who === 'Both' || i.who === me);
+            return true;
+        };
+        document.getElementById('chkList').innerHTML = c.months.map(function (m) {
+            var all = items.filter(function (i) { return i.month === m; });
+            var rows = all.filter(show).sort(function (a, b) { return (a.due || '0').localeCompare(b.due || '0'); });
+            var left = all.filter(function (i) { return !i.done; }).length;
+            return '<div class="chk-month"><h3 class="sub">' + esc(m) + ' <small>' + (left ? left + ' to do' : 'all done ✓') + '</small></h3>' +
+                (rows.length ? '<ul class="chk">' + rows.map(function (i) {
+                    var days = chkDays(i.due);
+                    var state = i.done ? '' : days !== null && days < 0 ? ' late' : days !== null && days <= 14 ? ' soon' : '';
+                    var big = /^THE /.test(i.task);
+                    return '<li class="' + (i.done ? 'done' : '') + state + (big ? ' big' : '') + '" data-chk="' + esc(i.id) + '">' +
+                        '<button class="chk-box" data-chk-tick="' + esc(i.id) + '" aria-label="' + (i.done ? 'Untick' : 'Tick') + ' ' + esc(i.task) + '">' + (i.done ? '✓' : '') + '</button>' +
+                        '<div class="chk-body"><b>' + esc(i.task) + '</b>' + (i.detail ? '<small>' + esc(i.detail) + '</small>' : '') +
+                        '<span class="chk-meta">' + esc(i.who) + ' · ' + (i.due ? 'by ' : '') + esc(chkDate(i.due)) +
+                        (state === ' late' ? ' · <em>overdue</em>' : state === ' soon' ? ' · <em>due soon</em>' : '') +
+                        (i.done ? ' · done' + (i.doneBy ? ' by ' + esc(i.doneBy) : '') + (i.doneAt ? ' ' + esc(shortDate(i.doneAt)) : '') : '') + '</span>' +
+                        '<textarea class="chk-comment" data-chk-comment="' + esc(i.id) + '" rows="1" placeholder="Add a comment">' + esc(i.comment) + '</textarea></div></li>';
+                }).join('') + '</ul>' : '<p class="empty">' + (chkFilter === 'done' ? 'Nothing ticked off here yet.' : 'Nothing left to do here.') + '</p>') +
+                '<details class="chk-add"><summary>+ Add a task to ' + esc(m) + '</summary><form data-chk-add="' + esc(m) + '">' +
+                '<input name="task" maxlength="200" placeholder="What needs doing?" required>' +
+                '<select name="who"><option>Both</option><option>Jarrod</option><option>Telicia</option></select>' +
+                '<input name="due" type="date"><button class="btn btn-solid" type="submit">Add</button></form></details></div>';
+        }).join('');
+        wireChecklist();
+    }
+    function chkPost(body, undo) {
+        chkSaving++;
+        return fetch(api, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(Object.assign({ action: 'checkSet', key: adminKey, by: chkMe() }, body)) })
+            .then(function (r) { return r.json(); })
+            .then(function (res) { if (!res.ok) throw res; if (res.checklist) { data.checklist = res.checklist; renderChecklist(); } })
+            .catch(function () { if (undo) undo(); renderChecklist(); alert('Couldn’t save that. Check your signal and try again.'); })
+            .then(function () { chkSaving--; });
+    }
+    function wireChecklist() {
+        var byId = function (id) { return data.checklist.items.filter(function (i) { return i.id === id; })[0]; };
+        document.querySelectorAll('[data-chk-me]').forEach(function (b) { b.addEventListener('click', function () { setChkMe(b.getAttribute('data-chk-me')); renderChecklist(); }); });
+        document.querySelectorAll('[data-chk-filter]').forEach(function (b) { b.addEventListener('click', function () { chkFilter = b.getAttribute('data-chk-filter'); renderChecklist(); }); });
+        document.querySelectorAll('[data-chk-tick]').forEach(function (b) {
+            b.addEventListener('click', function () {
+                var i = byId(b.getAttribute('data-chk-tick'));
+                var before = { done: i.done, doneBy: i.doneBy, doneAt: i.doneAt };
+                i.done = !i.done; i.doneBy = i.done ? chkMe() : ''; i.doneAt = i.done ? new Date().toISOString() : '';
+                renderChecklist();
+                chkPost({ id: i.id, done: i.done }, function () { i.done = before.done; i.doneBy = before.doneBy; i.doneAt = before.doneAt; });
+            });
+        });
+        document.querySelectorAll('[data-chk-comment]').forEach(function (t) {
+            var grow = function () { t.style.height = 'auto'; t.style.height = t.scrollHeight + 'px'; };
+            grow();
+            t.addEventListener('input', grow);
+            t.addEventListener('change', function () {
+                var i = byId(t.getAttribute('data-chk-comment'));
+                var before = i.comment;
+                i.comment = t.value.trim();
+                chkPost({ id: i.id, comment: i.comment }, function () { i.comment = before; });
+            });
+        });
+        document.querySelectorAll('[data-chk-add]').forEach(function (f) {
+            f.addEventListener('submit', function (e) {
+                e.preventDefault();
+                f.querySelector('button').disabled = true;
+                chkPost({ add: true, month: f.getAttribute('data-chk-add'), task: f.task.value.trim(), who: f.who.value, due: f.due.value });
+            });
+        });
     }
     // ---------- The send desk (couple only) ----------
     var STAGES = [['invite', 'Invites'], ['thanks', 'Thank-yous'], ['reminder', 'January reminder'], ['followup', 'March follow-up'], ['all', 'Everything']];
@@ -1579,6 +1704,7 @@
         }
         var typing = document.activeElement && document.activeElement.id === 'guestSearch';
         typing = typing || (document.activeElement && document.activeElement.id === 'poolSearch') || !!picked || !!drag;
+        typing = typing || !!(document.activeElement && document.activeElement.closest && document.activeElement.closest('#checklist textarea, #checklist input, #checklist select')) || chkSaving > 0;
         if (!document.hidden && !typing && !pending && !seatSaving) load(true);
     }, 60000);
 })();
