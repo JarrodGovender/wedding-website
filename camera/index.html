@@ -554,6 +554,15 @@
                     var isDone = done.indexOf(m) !== -1;
                     return '<li' + (isDone ? ' class="done"' : '') + '><span>' + esc(m) + '</span>' + (isDone ? '<i>Done</i>' : '<i></i>') + '</li>';
                 }).join('') + '</ul></div>';
+        } else if (info.missionsLocked && info.missionCount) {
+            // The missions are a secret until they open (13:00 on the wedding day); the page asks again then
+            var at = new Date(info.missionsAt);
+            var sameDay = at.toLocaleDateString('en-ZA', { timeZone: TZ }) === new Date().toLocaleDateString('en-ZA', { timeZone: TZ });
+            html += '<div class="card"><span class="eyebrow">The mission game · locked</span>' +
+                '<p class="game-line">' + info.missionCount + ' secret photo missions unlock at <em>' + esc(timeText(info.missionsAt)) + '</em>' +
+                (sameDay ? ' today' : ' on ' + esc(at.toLocaleDateString('en-ZA', { timeZone: TZ, weekday: 'long', day: 'numeric', month: 'long' }))) +
+                '. Be the first to complete them all and win a prize, ' + CONFIG.prizeWhere + '.</p>' +
+                (sameDay ? '<p class="note">They appear here by themselves. Until then, shoot whatever you like.</p>' : '') + '</div>';
         }
         if (phase === 'open') html += '<button class="btn btn-solid" id="openCam"' + (left ? '' : ' disabled') + '>' + (left ? 'Open the camera' : 'Roll finished') + '</button>';
         if (revealed || info.admin) html += '<button class="btn ' + (phase === 'open' ? 'btn-ghost' : 'btn-solid') + '" id="openGal">' + (revealed ? 'See the photos' : 'Preview the photos') + '</button>';
@@ -971,6 +980,21 @@
     if (CONFIG.theme) document.documentElement.classList.add(CONFIG.theme);
     $('brandKicker').innerHTML = CONFIG.kicker;
     $('brandDate').textContent = CONFIG.dateLine;
+    /** When the missions are still locked, ask the camera again just after they open, and show them without a refresh. */
+    function watchMissions() {
+        if (!info || !info.missionsLocked || !info.missionsAt) return;
+        var wait = new Date(info.missionsAt).getTime() - Date.now();
+        if (wait > 12 * 3600 * 1000) return; // a page left open for days just picks them up on its next visit
+        setTimeout(function () {
+            getJson('action=camStatus&code=' + encodeURIComponent(code)).then(function (d) {
+                if (!d.ok) return;
+                info = d;
+                if (d.missionsLocked) { setTimeout(watchMissions, 60000); return; }
+                if (!$('intro').hidden) renderIntro();
+                else if (!$('camera').hidden) renderCamTop();
+            }).catch(function () { setTimeout(watchMissions, 60000); });
+        }, Math.max(0, wait) + 5000);
+    }
     function start() {
         var fromLink = (params.get('invite') || '').trim().toUpperCase();
         code = fromLink || (store.get(STORE_KEY) || '').toUpperCase();
@@ -993,6 +1017,7 @@
             if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function () {});
             renderIntro();
             pump();
+            watchMissions();
         }).catch(function () {
             introMessage('We couldn’t reach the camera.', '<p class="note">Check your signal and refresh the page. Any photos already taken are safe on this phone.</p>');
             setTimeout(start, 15000);
